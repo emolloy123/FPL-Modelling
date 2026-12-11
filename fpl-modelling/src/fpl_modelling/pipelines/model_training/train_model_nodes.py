@@ -32,5 +32,5 @@ def train_model(X_train: pd.DataFrame, y_train: pd.DataFrame, pipeline: sklearn.
     
         run_info = run.info.run_id
     else:
-        run_info = None
+        run_info = ""  # Kedro can't save None; downstream checks `if mlflow_run_id:`
     return pipeline, run_info

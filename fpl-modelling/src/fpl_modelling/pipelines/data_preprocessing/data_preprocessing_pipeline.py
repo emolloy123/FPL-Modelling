@@ -9,7 +9,7 @@ def create_data_preprocessing_pipeline(**kwargs) -> Pipeline:
         node(
             func=filter_players_training_data,
             inputs=dict(
-                players_hist_merged="players_hist_merged",
+                players_hist_merged="players_hist_merged_all",  # train on every season
                 model_config="params:model_config",
                 model_num = "params:model_num"
             ),

@@ -34,3 +34,9 @@ average_points:
   33: 66
   34: 36
   35: 30
+
+# Average manager score per gameweek, by season, for backtesting past seasons
+# (the FPL API only gives these for the current season). GW36-38 of 2025-26
+# weren't recorded.
+season_average_points:
+  "2025-26": ${average_points}

@@ -2,7 +2,7 @@ mlflow_tracking_uri: https://fpl-mlflow-server.onrender.com
 mlflow_experiment_name: fpl_modelling
 mlflow_model_name: fpl_model 
 
-model_num: 4 
+model_num: 8  # best player-level accuracy in walk-forward tests, 2023-24 to 2026-27; see README
 target_col: next_week_round_points
 min_gameweek: 2
 
@@ -47,6 +47,249 @@ model_config:
     model: 
       class: xgboost.XGBRegressor
       hyperparams: 
+        booster: gbtree
+        colsample_bylevel: 0.8203728667728196
+        colsample_bytree: 0.922991157077929
+        gamma: 4.158210875794536
+        learning_rate: 0.006952873032336879
+        max_depth: 5
+        min_child_weight: 1
+        n_estimators: 773
+        reg_alpha: 0.008785958264239105
+        reg_lambda: 5.742011472489027e-07
+        subsample: 0.8604270021819085
+        random_state: 42
+
+  # Model 4 + recent playing-time features (same hyperparameters, so the only
+  # difference is the two new features).
+  5:
+    minute_threshold: 1
+    features:
+      num_features:
+        - cumsum_minutes
+        - transfers_in
+        - ict_index_ewm_3
+        - selected
+        - round_minutes_roll_3
+        - starts_roll_5
+      cat_features:
+        - next_week_is_home
+        - players_team
+        - next_week_opponent_team_name
+        - position_name
+        - player_name
+
+    preprocessor:
+      steps:
+        - name: num
+          transformer: sklearn.preprocessing.RobustScaler
+          columns:
+            - cumsum_minutes
+            - transfers_in
+            - ict_index_ewm_3
+            - selected
+            - round_minutes_roll_3
+            - starts_roll_5
+        - name: cat
+          transformer: sklearn.preprocessing.OneHotEncoder
+          params:
+            handle_unknown: ignore
+            sparse_output: false
+          columns:
+            - next_week_is_home
+            - players_team
+            - next_week_opponent_team_name
+            - position_name
+            - player_name
+
+    model:
+      class: xgboost.XGBRegressor
+      hyperparams:
+        booster: gbtree
+        colsample_bylevel: 0.8203728667728196
+        colsample_bytree: 0.922991157077929
+        gamma: 4.158210875794536
+        learning_rate: 0.006952873032336879
+        max_depth: 5
+        min_child_weight: 1
+        n_estimators: 773
+        reg_alpha: 0.008785958264239105
+        reg_lambda: 5.742011472489027e-07
+        subsample: 0.8604270021819085
+        random_state: 42
+
+  # Model 5 + recent form (avg points, last 5) + double-gameweek fixture count.
+  6:
+    minute_threshold: 1
+    features:
+      num_features:
+        - cumsum_minutes
+        - transfers_in
+        - ict_index_ewm_3
+        - selected
+        - round_minutes_roll_3
+        - starts_roll_5
+        - round_points_roll_5
+        - next_week_fixture_count
+      cat_features:
+        - next_week_is_home
+        - players_team
+        - next_week_opponent_team_name
+        - position_name
+        - player_name
+
+    preprocessor:
+      steps:
+        - name: num
+          transformer: sklearn.preprocessing.RobustScaler
+          columns:
+            - cumsum_minutes
+            - transfers_in
+            - ict_index_ewm_3
+            - selected
+            - round_minutes_roll_3
+            - starts_roll_5
+            - round_points_roll_5
+            - next_week_fixture_count
+        - name: cat
+          transformer: sklearn.preprocessing.OneHotEncoder
+          params:
+            handle_unknown: ignore
+            sparse_output: false
+          columns:
+            - next_week_is_home
+            - players_team
+            - next_week_opponent_team_name
+            - position_name
+            - player_name
+
+    model:
+      class: xgboost.XGBRegressor
+      hyperparams:
+        booster: gbtree
+        colsample_bylevel: 0.8203728667728196
+        colsample_bytree: 0.922991157077929
+        gamma: 4.158210875794536
+        learning_rate: 0.006952873032336879
+        max_depth: 5
+        min_child_weight: 1
+        n_estimators: 773
+        reg_alpha: 0.008785958264239105
+        reg_lambda: 5.742011472489027e-07
+        subsample: 0.8604270021819085
+        random_state: 42
+
+
+  # Model 6 without the player_name one-hot, which lets the model memorise a
+  # player's last score instead of learning from his stats.
+  7:
+    minute_threshold: 1
+    features:
+      num_features:
+        - cumsum_minutes
+        - transfers_in
+        - ict_index_ewm_3
+        - selected
+        - round_minutes_roll_3
+        - starts_roll_5
+        - round_points_roll_5
+        - next_week_fixture_count
+      cat_features:
+        - next_week_is_home
+        - players_team
+        - next_week_opponent_team_name
+        - position_name
+
+    preprocessor:
+      steps:
+        - name: num
+          transformer: sklearn.preprocessing.RobustScaler
+          columns:
+            - cumsum_minutes
+            - transfers_in
+            - ict_index_ewm_3
+            - selected
+            - round_minutes_roll_3
+            - starts_roll_5
+            - round_points_roll_5
+            - next_week_fixture_count
+        - name: cat
+          transformer: sklearn.preprocessing.OneHotEncoder
+          params:
+            handle_unknown: ignore
+            sparse_output: false
+          columns:
+            - next_week_is_home
+            - players_team
+            - next_week_opponent_team_name
+            - position_name
+
+    model:
+      class: xgboost.XGBRegressor
+      hyperparams:
+        booster: gbtree
+        colsample_bylevel: 0.8203728667728196
+        colsample_bytree: 0.922991157077929
+        gamma: 4.158210875794536
+        learning_rate: 0.006952873032336879
+        max_depth: 5
+        min_child_weight: 1
+        n_estimators: 773
+        reg_alpha: 0.008785958264239105
+        reg_lambda: 5.742011472489027e-07
+        subsample: 0.8604270021819085
+        random_state: 42
+
+
+  # Model 7 plus price, underlying stats (xG, xA, bonus points, saves, defensive
+  # contributions, latest ICT) and team strength (own team's and next
+  # opponent's xG for and against over the last 6 gameweeks). Same
+  # hyperparameters as model 7: more flexible settings over-predicted the
+  # top-ranked players more. See README for the comparison.
+  8:
+    minute_threshold: 1
+    features:
+      num_features: &model8_num
+        - cumsum_minutes
+        - transfers_in
+        - ict_index_ewm_3
+        - selected
+        - round_minutes_roll_3
+        - starts_roll_5
+        - round_points_roll_5
+        - next_week_fixture_count
+        - transfer_cost
+        - expected_goals_roll_5
+        - expected_assists_roll_5
+        - bps_roll_5
+        - saves_roll_5
+        - defensive_contribution_roll_5
+        - ict_index_roll_5
+        - team_xg_for
+        - team_xg_against
+        - next_week_opp_xg_for
+        - next_week_opp_xg_against
+      cat_features: &model8_cat
+        - next_week_is_home
+        - players_team
+        - next_week_opponent_team_name
+        - position_name
+
+    preprocessor:
+      steps:
+        - name: num
+          transformer: sklearn.preprocessing.RobustScaler
+          columns: *model8_num
+        - name: cat
+          transformer: sklearn.preprocessing.OneHotEncoder
+          params:
+            handle_unknown: ignore
+            sparse_output: false
+          columns: *model8_cat
+
+    model:
+      class: xgboost.XGBRegressor
+      hyperparams:
         booster: gbtree
         colsample_bylevel: 0.8203728667728196
         colsample_bytree: 0.922991157077929

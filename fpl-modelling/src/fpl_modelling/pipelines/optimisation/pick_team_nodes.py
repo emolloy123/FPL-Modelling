@@ -9,7 +9,7 @@ def pick_optimal_predicted_team_next_gw(players_df: pd.DataFrame, objective_col:
     sub_df = players_df
     optimizer = TeamOptimizer(sub_df, kpi_col="predicted_next_round_points") 
 
-    res = optimizer.solve(budget=1e6, print_sol=print_sol)
+    res = optimizer.solve(budget=100, print_sol=print_sol)  # FPL squad budget, £m
 
     return res
 

@@ -30,7 +30,7 @@ class TeamOptimizer(BaseOptimizer):
             print(f"❌ Solver status: {pulp.LpStatus[prob.status]}")
             return None
 
-        chosen_formation = [f for f in self.FORMATIONS.keys() if formation_vars[f].value() == 1][0]
+        chosen_formation = [f for f in self.FORMATIONS.keys() if formation_vars[f].value() > 0.5][0]
         result = self.extract_solution(x, s, c,  chosen_formation)
         result['squad_ranking'] = self.rank_squad(result['squad'])
         if print_sol:

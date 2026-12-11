@@ -1,5 +1,6 @@
 import pandas as pd
-from typing import Dict, Optional
+from collections.abc import Mapping
+from typing import Dict, Iterator, Optional, Tuple
 from abc import ABC, abstractmethod
 
 
@@ -91,12 +92,31 @@ class FeatureEngineeringPipeline:
         """Register a new feature engineering strategy."""
         cls._ENGINEERS[name] = engineer
     
+    def _configs(self) -> Iterator[Tuple[str, Dict]]:
+        """(column, config) pairs. A column maps to one config or a list of them,
+        e.g. a short and a season-long window of the same stat."""
+        for col, cfg in self.rolling_config.items():
+            for c in ([cfg] if isinstance(cfg, Mapping) else cfg):
+                yield col, c
+
+    def _output_name(self, col: str, cfg: Dict) -> str:
+        method = cfg.get("method", "rolling")
+        engineer = self._ENGINEERS.get(method)
+        if not engineer:
+            raise ValueError(
+                f"Unknown method '{method}'. Available: {list(self._ENGINEERS.keys())}"
+            )
+        return cfg.get("name") or f"{col}_{engineer.get_suffix(cfg['n'])}"
+
     def _validate_dataframe(self, df: pd.DataFrame) -> None:
-        """Validate required columns exist."""
+        """Validate required columns exist and output names are unique."""
         required_cols = {self.player_col, self.time_col} | set(self.rolling_config.keys())
         if missing := required_cols - set(df.columns):
             raise ValueError(f"Missing columns: {missing}")
-    
+        names = [self._output_name(col, cfg) for col, cfg in self._configs()]
+        if dupes := {n for n in names if names.count(n) > 1}:
+            raise ValueError(f"Duplicate feature names {dupes}: give one of them a 'name'")
+
     def _prepare_dataframe(self, df: pd.DataFrame) -> pd.DataFrame:
         """Sort and copy dataframe."""
         return df.copy().sort_values([self.player_col, self.time_col])
@@ -111,32 +131,27 @@ class FeatureEngineeringPipeline:
         method = cfg.get("method", "rolling")
         n = cfg["n"]
         min_periods = cfg.get("min_periods", 1)
-        
+        # Rows of gameweek t are used to predict points in t+1, and everything in
+        # week t is known before the t+1 deadline. So shift=0 is not leakage: it
+        # just includes the most recent week. shift=1 (the default, kept for
+        # existing features) drops it.
+        shift = cfg.get("shift", 1)
+
         engineer = self._ENGINEERS.get(method)
         if not engineer:
             raise ValueError(
                 f"Unknown method '{method}'. Available: {list(self._ENGINEERS.keys())}"
             )
-        
-        # Shift to prevent leakage
-        shifted = df.groupby(self.player_col, sort=False)[col].shift(1)
-        
+
+        series = df.groupby(self.player_col, sort=False)[col].shift(shift) if shift else df[col]
+
         # Apply transformation
-        return engineer.transform(shifted, df[self.player_col], n, min_periods)
+        return engineer.transform(series, df[self.player_col], n, min_periods)
     
     def fit_transform(self, df: pd.DataFrame) -> pd.DataFrame:
         """Generate all rolling average features."""
         self._validate_dataframe(df)
         df = self._prepare_dataframe(df)
-        
-        # Engineer all features
-        for col, cfg in self.rolling_config.items():
-            method = cfg.get("method", "rolling")
-            n = cfg["n"]
-            engineer = self._ENGINEERS[method]
-            
-            new_col = f"{col}_{engineer.get_suffix(n)}"
-            df[new_col] = self._engineer_feature(df, col, cfg)
-        
+        for col, cfg in self._configs():
+            df[self._output_name(col, cfg)] = self._engineer_feature(df, col, cfg)
         return df
-

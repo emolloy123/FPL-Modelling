@@ -18,15 +18,20 @@ class BaseOptimizer:
         'Forward': 3
     }
 
-    def __init__(self, df, kpi_col):
+    def __init__(self, df, kpi_col, key_col='player_name'):
+        """``key_col`` identifies players in the solution; use a unique ID column
+        (e.g. ``player_id``) when names can repeat."""
+        if df[key_col].duplicated().any():
+            raise ValueError(f"{key_col} must be unique; duplicates: {df.loc[df[key_col].duplicated(), key_col].tolist()}")
         self.df = df
         self.kpi_col = kpi_col
-        self.all_players = df['player_name'].values
+        self.key_col = key_col
+        self.all_players = df[key_col].values
         self.n_players = len(df)
 
         self.player_info = {}
         for idx, row in df.iterrows():
-            self.player_info[row['player_name']] = {
+            self.player_info[row[key_col]] = {
                 'cost': row['transfer_cost'],
                 'points': row[kpi_col],
                 'position': row['position_name'],
@@ -96,10 +101,10 @@ class BaseOptimizer:
         ])
 
     def extract_solution(self, x, s, c, formation):
-        squad = [p for p in self.all_players if x[p].value() == 1]
-        starters = [p for p in self.all_players if s[p].value() == 1]
+        squad = [p for p in self.all_players if x[p].value() > 0.5]
+        starters = [p for p in self.all_players if s[p].value() > 0.5]
         bench = [p for p in squad if p not in starters]
-        captain = [p for p in self.all_players if c[p].value() == 1][0]
+        captain = [p for p in self.all_players if c[p].value() > 0.5][0]
 
         # Pick vice-captain as the starter with second highest points (excluding captain)
         starters_except_captain = [p for p in starters if p != captain]
@@ -121,7 +126,7 @@ class BaseOptimizer:
         }
 
     def rank_squad(self, squad_players):
-        squad_df = self.df[self.df['player_name'].isin(squad_players)].copy()
+        squad_df = self.df[self.df[self.key_col].isin(squad_players)].copy()
         squad_df = squad_df.sort_values(by=self.kpi_col, ascending=False)
         squad_df['rank'] = range(1, len(squad_df) + 1)
         return squad_df[['player_name', self.kpi_col, 'position_name', 'team_id', 'rank']]

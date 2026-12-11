@@ -46,7 +46,7 @@ def get_predicted_optimal_team_next_gameweek(df_test: pd.DataFrame, objective_co
 
     optimizer = TeamOptimizer(df_test, kpi_col="predicted_next_round_points") 
 
-    return optimizer.solve(budget=1e6, print_sol=False)
+    return optimizer.solve(budget=100, print_sol=False)  # FPL squad budget, £m
         
 
 

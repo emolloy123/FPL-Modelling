@@ -181,97 +181,241 @@ players_merged:
 
 #     --ORDER BY ph.player_id, ph.round;
 
-players_hist_merged:
-  type: kedro_datasets.pandas.SQLQueryDataset
-  credentials: db_credentials
-  # Current season only: downstream nodes index gameweeks by `round` alone.
-  # Every join and window is keyed on season too, because player and team IDs
-  # are reassigned each season.
-  sql: |
-    WITH current_season AS (SELECT MAX(season) AS season FROM players_hist)
+# One row per player per gameweek, with next-week target and fixture info.
+# Shared by the two datasets below via interpolation.
+#  - Double gameweeks: matches are summed, so a row is a whole gameweek.
+#  - Blank gameweeks: "next week" only counts if it's really round + 1;
+#    otherwise the target is NULL rather than a later week's points.
+#  - Every join and window is keyed on season, because player and team IDs
+#    are reassigned each season.
+_players_hist_merged_sql: |
+    WITH current_season AS (SELECT MAX(season) AS season FROM players_hist),
+    seasons AS (
+        SELECT season, LAG(season) OVER (ORDER BY season) AS prev_season
+        FROM (SELECT DISTINCT season FROM players_hist)
+    ),
+    -- One row per player per gameweek (double gameweeks summed). Stats that
+    -- weren't recorded are NULL, and SUM keeps them NULL.
+    gw AS (
+        SELECT
+            season, player_id, round,
+            MAX(player_name) AS player_name,
+            MAX(team_id) AS team_id,
+            MAX(position_id) AS position_id,
+            MAX(was_home) AS was_home,
+            SUM(CASE WHEN was_home = 1 THEN team_h_score ELSE team_a_score END) AS players_team_score,
+            SUM(CASE WHEN was_home = 1 THEN team_a_score ELSE team_h_score END) AS opponent_team_score,
+            SUM(minutes) AS minutes,
+            SUM(starts) AS starts,
+            SUM(total_points) AS total_points,
+            SUM(CAST(ict_index AS REAL)) AS ict_index,
+            SUM(goals_scored) AS goals_scored,
+            SUM(assists) AS assists,
+            SUM(clean_sheets) AS clean_sheets,
+            SUM(goals_conceded) AS goals_conceded,
+            SUM(saves) AS saves,
+            SUM(bonus) AS bonus,
+            SUM(bps) AS bps,
+            SUM(defensive_contribution) AS defensive_contribution,
+            SUM(CAST(expected_goals AS REAL)) AS expected_goals,
+            SUM(CAST(expected_assists AS REAL)) AS expected_assists,
+            SUM(CAST(expected_goal_involvements AS REAL)) AS expected_goal_involvements,
+            SUM(CAST(expected_goals_conceded AS REAL)) AS expected_goals_conceded,
+            MAX(value) AS value,
+            MAX(transfers_balance) AS transfers_balance,
+            MAX(selected) AS selected,
+            MAX(transfers_in) AS transfers_in,
+            MAX(transfers_out) AS transfers_out,
+            COUNT(*) AS fixtures_played
+        FROM players_hist
+        GROUP BY season, player_id, round
+    ),
+    team_fixtures AS (
+        SELECT season, gameweek, team_h AS team_id, team_a AS opponent_id, 1 AS is_home FROM fixtures
+        UNION ALL
+        SELECT season, gameweek, team_a AS team_id, team_h AS opponent_id, 0 AS is_home FROM fixtures
+    ),
+    -- Team strength. Expected goals for and against in each finished match,
+    -- from the players' xG (fixture + home/away identifies the team, so it's
+    -- right even for players who later changed club).
+    fixture_xg AS (
+        SELECT season, fixture, was_home, SUM(CAST(expected_goals AS REAL)) AS xg
+        FROM players_hist
+        GROUP BY season, fixture, was_home
+    ),
+    team_results AS (
+        SELECT f.season, f.gameweek, f.team_h AS team_id, h.xg AS xg_for, a.xg AS xg_against
+        FROM fixtures f
+        JOIN fixture_xg h ON h.season = f.season AND h.fixture = f.id AND h.was_home = 1
+        JOIN fixture_xg a ON a.season = f.season AND a.fixture = f.id AND a.was_home = 0
+        WHERE f.team_h_score IS NOT NULL
+        UNION ALL
+        SELECT f.season, f.gameweek, f.team_a AS team_id, a.xg AS xg_for, h.xg AS xg_against
+        FROM fixtures f
+        JOIN fixture_xg h ON h.season = f.season AND h.fixture = f.id AND h.was_home = 1
+        JOIN fixture_xg a ON a.season = f.season AND a.fixture = f.id AND a.was_home = 0
+        WHERE f.team_h_score IS NOT NULL
+    ),
+    -- Every team in every gameweek (blank weeks included), so the windows below
+    -- span gameweeks rather than matches.
+    team_gw AS (
+        SELECT t.season, t.team_id, g.gameweek,
+               COUNT(r.xg_for) AS xg_matches,
+               SUM(r.xg_for) AS xg_for,
+               SUM(r.xg_against) AS xg_against
+        FROM teams t
+        JOIN (SELECT DISTINCT season, gameweek FROM fixtures WHERE gameweek IS NOT NULL) g
+            ON g.season = t.season
+        LEFT JOIN team_results r
+            ON r.season = t.season AND r.team_id = t.team_id AND r.gameweek = g.gameweek
+        GROUP BY t.season, t.team_id, g.gameweek
+    ),
+    -- xG per match over the last 6 gameweeks, as of the end of each gameweek.
+    team_form AS (
+        SELECT season, team_id, gameweek,
+               SUM(xg_for) OVER tw / NULLIF(SUM(xg_matches) OVER tw, 0) AS xg_for,
+               SUM(xg_against) OVER tw / NULLIF(SUM(xg_matches) OVER tw, 0) AS xg_against
+        FROM team_gw
+        WINDOW tw AS (PARTITION BY season, team_id ORDER BY gameweek ROWS BETWEEN 5 PRECEDING AND CURRENT ROW)
+    ),
+    -- Next gameweek's fixtures, with the opponents' form as of the gameweek
+    -- before (averaged over both opponents in a double gameweek).
+    next_fixtures AS (
+        SELECT tf.season, tf.gameweek, tf.team_id,
+               COUNT(*) AS fixture_count,
+               MIN(tf.opponent_id) AS opponent_id,
+               MAX(tf.is_home) AS is_home,
+               AVG(opp.xg_for) AS opp_xg_for,
+               AVG(opp.xg_against) AS opp_xg_against
+        FROM team_fixtures tf
+        LEFT JOIN team_form opp
+            ON opp.season = tf.season AND opp.team_id = tf.opponent_id AND opp.gameweek = tf.gameweek - 1
+        GROUP BY tf.season, tf.gameweek, tf.team_id
+    ),
+    -- Each player's previous season, matched by FPL's permanent player code
+    -- (player IDs are reassigned every season). Rates are per team match, so
+    -- they fold in how much the player played.
+    player_codes AS (SELECT season, player_id, code FROM players),
+    prior AS (
+        SELECT s.season, pc.code,
+               SUM(g.total_points) * 1.0 / SUM(g.fixtures_played) AS prev_points_per_match,
+               SUM(g.minutes) * 1.0 / SUM(g.fixtures_played) AS prev_minutes_per_match,
+               SUM(g.expected_goal_involvements)
+                   / NULLIF(SUM(CASE WHEN g.expected_goal_involvements IS NOT NULL THEN g.fixtures_played END), 0)
+                   AS prev_xgi_per_match
+        FROM gw g
+        JOIN player_codes pc ON pc.season = g.season AND pc.player_id = g.player_id
+        JOIN seasons s ON s.prev_season = g.season
+        GROUP BY s.season, pc.code
+    ),
+    windowed AS (
+        SELECT
+            gw.*,
+            CASE WHEN LEAD(round) OVER w = round + 1 THEN LEAD(total_points) OVER w END AS next_week_round_points,
+            CASE WHEN LEAD(round) OVER w = round + 1 THEN LEAD(minutes) OVER w END AS next_week_round_minutes,
+            SUM(minutes) OVER w AS cumsum_minutes,
+            SUM(total_points) OVER w AS cumsum_points,
+            SUM(ict_index) OVER w AS cumsum_ict_index,
+            SUM(transfers_in) OVER w AS cumsum_transfers_in,
+            SUM(transfers_out) OVER w AS cumsum_transfers_out,
+            -- Every manager picks 15 players, so this is the share of managers
+            -- who own the player (comparable across seasons, unlike counts).
+            selected * 15.0 / SUM(selected) OVER r AS selected_share,
+            transfers_in * 15.0 / SUM(selected) OVER r AS transfers_in_share,
+            transfers_out * 15.0 / SUM(selected) OVER r AS transfers_out_share
+        FROM gw
+        WINDOW w AS (PARTITION BY season, player_id ORDER BY round),
+               r AS (PARTITION BY season, round)
+    )
     SELECT
         ph.season,
+        CASE WHEN ph.season = (SELECT season FROM current_season) THEN 1 ELSE 0 END AS is_current_season,
         ph.player_id,
-        p.player_name,
+        COALESCE(p.player_name, ph.player_name) AS player_name,
         p.web_name,
         p.first_name,
         p.second_name,
         ph.team_id,
         t.team_name AS players_team,
         ph.was_home,
-
-        -- player-relative scores
-        CASE WHEN ph.was_home = 1 THEN ph.team_h_score ELSE ph.team_a_score END AS players_team_score,
-        CASE WHEN ph.was_home = 1 THEN ph.team_a_score ELSE ph.team_h_score END AS opponent_team_score,
-
+        ph.players_team_score,
+        ph.opponent_team_score,
         ph.round,
         ph.minutes AS round_minutes,
+        ph.starts,
+        ph.fixtures_played,
         ph.total_points AS round_points,
         ph.value / 10.0 AS transfer_cost,  -- 10.0 not 10: integer division truncated £5.5m to 5
         ph.transfers_balance,
         ph.selected,
         ph.transfers_in,
         ph.transfers_out,
+        ph.selected_share,
+        ph.transfers_in_share,
+        ph.transfers_out_share,
         ph.ict_index,
+        ph.goals_scored,
+        ph.assists,
+        ph.clean_sheets,
+        ph.goals_conceded,
+        ph.saves,
+        ph.bonus,
+        ph.bps,
+        ph.defensive_contribution,
+        ph.expected_goals,
+        ph.expected_assists,
+        ph.expected_goal_involvements,
+        ph.expected_goals_conceded,
         ph.position_id,
         pos.position_name,
         pos.singular_name_short AS position_name_abbr,
-
-        LEAD(ph.total_points)
-        OVER (PARTITION BY ph.season, ph.player_id ORDER BY ph.round)
-        AS next_week_round_points,
-
-        LEAD(ph.minutes)
-        OVER (PARTITION BY ph.season, ph.player_id ORDER BY ph.round)
-        AS next_week_round_minutes,
-
-        -- cumulative sums per player within the season
-        SUM(ph.minutes) OVER (PARTITION BY ph.season, ph.player_id ORDER BY ph.round) AS cumsum_minutes,
-        SUM(ph.total_points) OVER (PARTITION BY ph.season, ph.player_id ORDER BY ph.round) AS cumsum_points,
-        SUM(ph.ict_index) OVER (PARTITION BY ph.season, ph.player_id ORDER BY ph.round) AS cumsum_ict_index,
-        SUM(ph.transfers_in) OVER (PARTITION BY ph.season, ph.player_id ORDER BY ph.round) AS cumsum_transfers_in,
-        SUM(ph.transfers_out) OVER (PARTITION BY ph.season, ph.player_id ORDER BY ph.round) AS cumsum_transfers_out,
-
-        -- next-week fixture info
-        CASE
-            WHEN ph.team_id = nf.team_h THEN 1
-            WHEN ph.team_id = nf.team_a THEN 0
-        END AS next_week_is_home,
-
-        opp_team.team_name AS next_week_opponent_team_name,
-
-        COUNT(nf.id) OVER (
-        PARTITION BY ph.season, ph.player_id, ph.round
-        ) AS next_week_fixture_count,
-
-        CASE
-            WHEN COUNT(nf.id) OVER (
-                PARTITION BY ph.season, ph.player_id, ph.round
-            ) > 1 THEN 1
-            ELSE 0
-        END AS next_week_dgw
-
-    FROM players_hist ph
-    JOIN current_season cs ON ph.season = cs.season
+        ph.next_week_round_points,
+        ph.next_week_round_minutes,
+        ph.cumsum_minutes,
+        ph.cumsum_points,
+        ph.cumsum_ict_index,
+        ph.cumsum_transfers_in,
+        ph.cumsum_transfers_out,
+        tform.xg_for AS team_xg_for,
+        tform.xg_against AS team_xg_against,
+        nf.opp_xg_for AS next_week_opp_xg_for,
+        nf.opp_xg_against AS next_week_opp_xg_against,
+        pr.prev_points_per_match,
+        pr.prev_minutes_per_match,
+        pr.prev_xgi_per_match,
+        nf.is_home AS next_week_is_home,
+        nf.opponent_id AS next_week_opponent_id,
+        opp.team_name AS next_week_opponent_team_name,
+        COALESCE(nf.fixture_count, 0) AS next_week_fixture_count,
+        CASE WHEN nf.fixture_count > 1 THEN 1 ELSE 0 END AS next_week_dgw
+    FROM windowed ph
     LEFT JOIN players p ON ph.player_id = p.player_id AND ph.season = p.season
     LEFT JOIN teams t ON ph.team_id = t.team_id AND ph.season = t.season
     LEFT JOIN positions pos ON ph.position_id = pos.position_id
+    LEFT JOIN team_form tform
+        ON tform.season = ph.season AND tform.team_id = ph.team_id AND tform.gameweek = ph.round
+    LEFT JOIN next_fixtures nf
+        ON nf.season = ph.season AND nf.gameweek = ph.round + 1 AND nf.team_id = ph.team_id
+    LEFT JOIN teams opp ON opp.season = ph.season AND opp.team_id = nf.opponent_id
+    LEFT JOIN prior pr ON pr.season = ph.season AND pr.code = p.code
 
-    -- join fixtures for next week
-    LEFT JOIN fixtures nf
-        ON ph.round + 1 = nf.gameweek
-        AND ph.season = nf.season
-        AND (ph.team_id = nf.team_h OR ph.team_id = nf.team_a)
+# Current season only. Evaluation and team-picking code indexes gameweeks by
+# `round` alone, so it must not see other seasons.
+players_hist_merged:
+  type: kedro_datasets.pandas.SQLQueryDataset
+  credentials: db_credentials
+  sql: |
+    ${_players_hist_merged_sql}
+    WHERE ph.season = (SELECT season FROM current_season)
+    ORDER BY ph.player_id, ph.round
 
-    -- join teams table to get next week opponent name
-    LEFT JOIN teams opp_team
-        ON opp_team.season = ph.season
-        AND opp_team.team_id = CASE
-            WHEN ph.team_id = nf.team_h THEN nf.team_a
-            WHEN ph.team_id = nf.team_a THEN nf.team_h
-        END
-
-    ORDER BY ph.player_id, ph.round;
+# Every season in the database: used for training.
+players_hist_merged_all:
+  type: kedro_datasets.pandas.SQLQueryDataset
+  credentials: db_credentials
+  sql: |
+    ${_players_hist_merged_sql}
+    ORDER BY ph.season, ph.player_id, ph.round
 
 
 current_team:

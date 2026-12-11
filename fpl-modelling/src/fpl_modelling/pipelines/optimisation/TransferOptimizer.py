@@ -7,22 +7,30 @@ logger = logging.getLogger(__name__)
 
 
 class TransferOptimizer(BaseOptimizer):
-    def __init__(self, df, current_squad, kpi_col):
-        super().__init__(df, kpi_col)
+    def __init__(self, df, current_squad, kpi_col, key_col='player_name'):
+        """``current_squad`` has one row per owned player with ``key_col``,
+        ``now_cost`` and optionally ``purchase_price``. Every owned player must
+        also appear in ``df`` (give them 0 points if they have no prediction),
+        otherwise the solver could drop them without counting a transfer."""
+        super().__init__(df, kpi_col, key_col)
         self.current_squad = current_squad
-        self.current_players = set(current_squad['player_name'].values)
+        self.current_players = set(current_squad[key_col].values)
+        missing = self.current_players - set(self.all_players)
+        if missing:
+            raise ValueError(f"Current squad players missing from candidates: {sorted(missing)}")
 
-        self.selling_prices = {}
-        for idx, row in current_squad.iterrows():
-            purchase_price = row.get('purchase_price', row['now_cost'])
-            current_price = row['now_cost']
-            if current_price > purchase_price:
-                profit = current_price - purchase_price
-                half_profit = int(profit * 10 / 2) / 10
-                selling_price = purchase_price + half_profit
-            else:
-                selling_price = current_price
-            self.selling_prices[row['player_name']] = selling_price
+        self.selling_prices = {
+            row[key_col]: self.selling_price(row.get('purchase_price', row['now_cost']), row['now_cost'])
+            for _, row in current_squad.iterrows()
+        }
+
+    @staticmethod
+    def selling_price(purchase_price, current_price):
+        """FPL keeps half of any price rise (rounded down to £0.1m) and all of any fall."""
+        if current_price <= purchase_price:
+            return current_price
+        rise_tenths = round((current_price - purchase_price) * 10)
+        return round(purchase_price + (rise_tenths // 2) / 10, 1)
 
     def solve_transfers(self, 
                          budget=0,
@@ -31,7 +39,7 @@ class TransferOptimizer(BaseOptimizer):
                          players_to_remove=None,
                          players_to_keep=None,
                          points_penalty_per_transfer=4,
-                         debug=True):
+                         debug=False):
 
         players_to_remove = players_to_remove or []
         players_to_keep = players_to_keep or []
@@ -96,7 +104,7 @@ class TransferOptimizer(BaseOptimizer):
         ]) - pulp.lpSum([
             self.selling_prices.get(p, 0) * transfer_out[p] for p in self.all_players
         ])
-        prob += transfer_cost <= budget
+        prob += transfer_cost <= budget + 1e-6  # tolerance for float prices
 
         self.add_squad_constraints(prob, x)
         self.add_starting_xi_constraints(prob, x, s, formation_vars)
@@ -105,16 +113,16 @@ class TransferOptimizer(BaseOptimizer):
         prob.solve(pulp.PULP_CBC_CMD(msg=0))
 
         if pulp.LpStatus[prob.status] != "Optimal":
-            print(f"❌ Solver status: {pulp.LpStatus[prob.status]}")
+            logger.warning("Transfer solver status: %s", pulp.LpStatus[prob.status])
             return None
 
-        chosen_formation = [f for f in self.FORMATIONS.keys() if formation_vars[f].value() == 1][0]
+        chosen_formation = [f for f in self.FORMATIONS.keys() if formation_vars[f].value() > 0.5][0]
         result = self.extract_solution(x, s, c, chosen_formation)
-        result['transferred_out'] = [p for p in self.all_players if transfer_out[p].value() == 1]
-        result['transferred_in'] = [p for p in self.all_players if transfer_in[p].value() == 1]
-        result['num_transfers'] = int(num_transfers.value())
+        result['transferred_out'] = [p for p in self.all_players if transfer_out[p].value() > 0.5]
+        result['transferred_in'] = [p for p in self.all_players if transfer_in[p].value() > 0.5]
+        result['num_transfers'] = int(round(num_transfers.value()))
         result['free_transfers'] = free_transfers
-        result['extra_transfers'] = int(extra_transfers.value()) if extra_transfers.value() else 0
+        result['extra_transfers'] = int(round(extra_transfers.value() or 0))
         result['points_penalty'] = result['extra_transfers'] * points_penalty_per_transfer
         result['net_expected_points'] = result['expected_points'] - result['points_penalty']
 
@@ -124,7 +132,8 @@ class TransferOptimizer(BaseOptimizer):
         result['remaining_budget'] = budget - result['net_spent']
         result['squad_ranking'] = self.rank_squad(result['squad'])
 
-        self.print_transfer_solution(result)
+        if debug:
+            self.print_transfer_solution(result)
         return result
 
     def print_transfer_solution(self, result):

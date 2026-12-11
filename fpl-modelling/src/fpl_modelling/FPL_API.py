@@ -1,16 +1,38 @@
 import requests
 import pandas as pd
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
+
+# Without a timeout, one stalled request hangs a data refresh indefinitely
+# (seen in practice with ~700 parallel player-history calls).
+TIMEOUT_SECONDS = 20
+
+
+def _session() -> requests.Session:
+    """Session that retries transient failures and rate limiting with backoff."""
+    retry = Retry(total=4, backoff_factor=1, status_forcelist=(429, 500, 502, 503, 504),
+                  allowed_methods=("GET",))
+    session = requests.Session()
+    session.mount("https://", HTTPAdapter(max_retries=retry))
+    return session
+
 
 class FPLClient:
     def __init__(self, base_url="https://fantasy.premierleague.com/api/"):
         self.base_url = base_url
         self._metadata = None  # private cache
+        self._session = _session()
+
+    def _get(self, url: str, **kwargs):
+        r = self._session.get(url, timeout=TIMEOUT_SECONDS, **kwargs)
+        r.raise_for_status()
+        return r.json()
 
     def get_metadata(self, force_refresh=False):
         """Fetch and cache FPL bootstrap-static data (general game metadata)."""
         if self._metadata is None or force_refresh:
             endpoint = "bootstrap-static"
-            self._metadata = requests.get(self.base_url + endpoint).json()
+            self._metadata = self._get(self.base_url + endpoint)
         return self._metadata
 
     def get_players(self):
@@ -45,12 +67,12 @@ class FPLClient:
 
         endpoint = f"{self.base_url}element-summary/{player_id}/"
 
-        r = requests.get(endpoint).json()
+        r = self._get(endpoint)
         return  pd.json_normalize(r.get("history", []))
 
     def get_gameweek_fixtures(self, gameweek_number, keep_stats=False):
         endpoint = f"{self.base_url}fixtures/?event={gameweek_number}"
-        r = requests.get(endpoint).json()   # r is a list of dicts (one per fixture)
+        r = self._get(endpoint)   # r is a list of dicts (one per fixture)
 
         if not keep_stats:
             for fixture in r:
@@ -62,7 +84,7 @@ class FPLClient:
 
         endpoint = f"{self.base_url}entry/{team_id}/event/{gameweek}/picks/"
 
-        r = requests.get(endpoint).json()   
+        r = self._get(endpoint)   
         
         gameweek_team = pd.json_normalize(r['picks'])
         gameweek_summary = r['entry_history']
@@ -76,13 +98,11 @@ class FPLClient:
 
         endpoint = f"{self.base_url}entry/{team_id}/transfers/"
 
-        r = requests.get(endpoint).json()  
+        r = self._get(endpoint)  
 
         return pd.DataFrame(r)
     
     def get_current_team(self, team_id: int, bearer: str):
 
         endpoint = f"{self.base_url}my-team/{team_id}"
-        r = requests.get(endpoint, headers={ "X-Api-Authorization": f"Bearer {bearer}"})
-
-        return r.json()
+        return self._get(endpoint, headers={"X-Api-Authorization": f"Bearer {bearer}"})

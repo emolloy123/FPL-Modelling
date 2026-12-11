@@ -12,6 +12,76 @@ rolling_features:
   
   # Performance metrics
   ict_index:
-    method: ewm
-    n: 3
+    - method: ewm         # -> ict_index_ewm_3 (models 1-7; shift 1 drops the latest week)
+      n: 3
+      min_periods: 1
+    - method: rolling     # -> ict_index_roll_5
+      n: 5
+      min_periods: 1
+      shift: 0
+
+  # Playing-time features (used by model 5). shift: 0 includes the latest
+  # gameweek, which is known before the next deadline. See feature_engineering.py.
+  round_minutes:
+    - method: rolling     # -> round_minutes_roll_3: avg minutes over last 3 team matches
+      n: 3
+      min_periods: 1
+      shift: 0
+    - method: rolling     # -> round_minutes_roll_38: season to date
+      n: 38
+      min_periods: 1
+      shift: 0
+
+  starts:             # -> starts_roll_5: share of last 5 team matches started
+    method: rolling
+    n: 5
     min_periods: 1
+    shift: 0
+
+  round_points:
+    - method: rolling     # -> round_points_roll_5: avg points over last 5 team matches (form)
+      n: 5
+      min_periods: 1
+      shift: 0
+    - method: rolling     # -> round_points_roll_38: season to date
+      n: 38
+      min_periods: 1
+      shift: 0
+
+  # Underlying stats (model 8): per team match over the last 5, so they fold in
+  # playing time. Missing where the stat wasn't recorded (e.g. defensive
+  # contributions before 2025-26).
+  expected_goals:              # -> expected_goals_roll_5
+    method: rolling
+    n: 5
+    min_periods: 1
+    shift: 0
+  expected_assists:            # -> expected_assists_roll_5
+    method: rolling
+    n: 5
+    min_periods: 1
+    shift: 0
+  expected_goal_involvements:
+    - method: rolling          # -> expected_goal_involvements_roll_5
+      n: 5
+      min_periods: 1
+      shift: 0
+    - method: rolling          # -> expected_goal_involvements_roll_38: season to date
+      n: 38
+      min_periods: 1
+      shift: 0
+  bps:                         # -> bps_roll_5: bonus points system score
+    method: rolling
+    n: 5
+    min_periods: 1
+    shift: 0
+  saves:                       # -> saves_roll_5
+    method: rolling
+    n: 5
+    min_periods: 1
+    shift: 0
+  defensive_contribution:      # -> defensive_contribution_roll_5
+    method: rolling
+    n: 5
+    min_periods: 1
+    shift: 0
