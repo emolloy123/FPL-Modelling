@@ -38,6 +38,11 @@ fixtures:
   <<: *s3_raw
   filepath: s3://fpl-modelling-data/data/02_intermediate/season=${runtime_params:season}/fixtures.parquet
 
+# Latest refresh only: past weeks' flags come from `player_availability` (SQLite).
+player_availability:
+  <<: *s3_raw
+  filepath: s3://fpl-modelling-data/data/02_intermediate/season=${runtime_params:season}/player_availability.parquet
+
 predicted_optimal_team_next_gw:
   <<: *s3_raw
   filepath: s3://fpl-modelling-data/data/07_model_output/season=${runtime_params:season}/predicted_optimal_team.parquet

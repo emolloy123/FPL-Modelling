@@ -1,0 +1,9 @@
+# MLflow experiment tracking for model_comparison, strategy_comparison and
+# app_data. The default is a local store; browse it from fpl-modelling/ with
+#   mlflow ui --backend-store-uri sqlite:///mlflow.db
+# To use a tracking server instead (e.g. the one in mlflow_tracking_uri), run
+# with --params tracking.uri=https://... . Tracking never fails a pipeline.
+tracking:
+  enabled: true
+  uri: sqlite:///mlflow.db
+  ui_url: http://127.0.0.1:5000   # where the app links to for the MLflow UI

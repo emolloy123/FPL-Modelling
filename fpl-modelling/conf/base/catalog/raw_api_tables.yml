@@ -32,6 +32,15 @@ fixtures:
   credentials: db_credentials
   table_name: fixtures
 
+# Injury/suspension flags per (season, gameweek, player), as known before the
+# deadline. A save replaces only the gameweeks it contains, so the live
+# refresh (update_tables) keeps the archived weeks (player_availability).
+player_availability:
+  type: fpl_modelling.datasets.SeasonSQLTableDataset
+  credentials: db_credentials
+  table_name: player_availability
+  key_cols: [season, gameweek]
+
 # Positions are the same every season, so a plain replace is fine.
 positions:
   type: pandas.SQLTableDataset

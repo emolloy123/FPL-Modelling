@@ -2,7 +2,7 @@ mlflow_tracking_uri: https://fpl-mlflow-server.onrender.com
 mlflow_experiment_name: fpl_modelling
 mlflow_model_name: fpl_model 
 
-model_num: 8  # best player-level accuracy in walk-forward tests, 2023-24 to 2026-27; see README
+model_num: 9  # best player-level accuracy in walk-forward tests (model_comparison pipeline); see README
 target_col: next_week_round_points
 min_gameweek: 2
 
@@ -280,6 +280,63 @@ model_config:
         - name: num
           transformer: sklearn.preprocessing.RobustScaler
           columns: *model8_num
+        - name: cat
+          transformer: sklearn.preprocessing.OneHotEncoder
+          params:
+            handle_unknown: ignore
+            sparse_output: false
+          columns: *model8_cat
+
+    model:
+      class: xgboost.XGBRegressor
+      hyperparams:
+        booster: gbtree
+        colsample_bylevel: 0.8203728667728196
+        colsample_bytree: 0.922991157077929
+        gamma: 4.158210875794536
+        learning_rate: 0.006952873032336879
+        max_depth: 5
+        min_child_weight: 1
+        n_estimators: 773
+        reg_alpha: 0.008785958264239105
+        reg_lambda: 5.742011472489027e-07
+        subsample: 0.8604270021819085
+        random_state: 42
+
+
+  # Model 8 plus FPL's injury/suspension flag for next week (chance of playing,
+  # 0-100, as shown before the deadline; from `player_availability`).
+  9:
+    minute_threshold: 1
+    features:
+      num_features: &model9_num
+        - cumsum_minutes
+        - transfers_in
+        - ict_index_ewm_3
+        - selected
+        - round_minutes_roll_3
+        - starts_roll_5
+        - round_points_roll_5
+        - next_week_fixture_count
+        - transfer_cost
+        - expected_goals_roll_5
+        - expected_assists_roll_5
+        - bps_roll_5
+        - saves_roll_5
+        - defensive_contribution_roll_5
+        - ict_index_roll_5
+        - team_xg_for
+        - team_xg_against
+        - next_week_opp_xg_for
+        - next_week_opp_xg_against
+        - next_week_chance_of_playing
+      cat_features: *model8_cat
+
+    preprocessor:
+      steps:
+        - name: num
+          transformer: sklearn.preprocessing.RobustScaler
+          columns: *model9_num
         - name: cat
           transformer: sklearn.preprocessing.OneHotEncoder
           params:

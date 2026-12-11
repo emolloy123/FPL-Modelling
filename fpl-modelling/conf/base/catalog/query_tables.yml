@@ -188,6 +188,8 @@ players_merged:
 #    otherwise the target is NULL rather than a later week's points.
 #  - Every join and window is keyed on season, because player and team IDs
 #    are reassigned each season.
+#  - Needs the player_availability table (`kedro run --pipeline
+#    player_availability`, or update_tables for the current week).
 _players_hist_merged_sql: |
     WITH current_season AS (SELECT MAX(season) AS season FROM players_hist),
     seasons AS (
@@ -387,7 +389,10 @@ _players_hist_merged_sql: |
         nf.opponent_id AS next_week_opponent_id,
         opp.team_name AS next_week_opponent_team_name,
         COALESCE(nf.fixture_count, 0) AS next_week_fixture_count,
-        CASE WHEN nf.fixture_count > 1 THEN 1 ELSE 0 END AS next_week_dgw
+        CASE WHEN nf.fixture_count > 1 THEN 1 ELSE 0 END AS next_week_dgw,
+        -- FPL's injury/suspension flag for next week, as shown before its
+        -- deadline (NULL where no snapshot was archived).
+        av.chance_of_playing AS next_week_chance_of_playing
     FROM windowed ph
     LEFT JOIN players p ON ph.player_id = p.player_id AND ph.season = p.season
     LEFT JOIN teams t ON ph.team_id = t.team_id AND ph.season = t.season
@@ -398,6 +403,8 @@ _players_hist_merged_sql: |
         ON nf.season = ph.season AND nf.gameweek = ph.round + 1 AND nf.team_id = ph.team_id
     LEFT JOIN teams opp ON opp.season = ph.season AND opp.team_id = nf.opponent_id
     LEFT JOIN prior pr ON pr.season = ph.season AND pr.code = p.code
+    LEFT JOIN player_availability av
+        ON av.season = ph.season AND av.gameweek = ph.round + 1 AND av.player_id = ph.player_id
 
 # Current season only. Evaluation and team-picking code indexes gameweeks by
 # `round` alone, so it must not see other seasons.
@@ -451,3 +458,17 @@ current_team:
         AND p.season = (SELECT MAX(season) FROM players)
     LEFT JOIN positions pos ON ct.position_id = pos.position_id
  
+# One row per team per scheduled match, every season: the fixtures used to
+# predict gameweeks beyond next week when planning transfers.
+team_fixtures_all:
+  type: kedro_datasets.pandas.SQLQueryDataset
+  credentials: db_credentials
+  sql: |
+    SELECT f.season, f.gameweek, f.team_h AS team_id, f.team_a AS opponent_id, 1 AS is_home, t.team_name AS opponent_name, f.finished
+    FROM fixtures f JOIN teams t ON t.season = f.season AND t.team_id = f.team_a
+    WHERE f.gameweek IS NOT NULL
+    UNION ALL
+    SELECT f.season, f.gameweek, f.team_a AS team_id, f.team_h AS opponent_id, 0 AS is_home, t.team_name AS opponent_name, f.finished
+    FROM fixtures f JOIN teams t ON t.season = f.season AND t.team_id = f.team_h
+    WHERE f.gameweek IS NOT NULL
+    ORDER BY 1, 2, 3

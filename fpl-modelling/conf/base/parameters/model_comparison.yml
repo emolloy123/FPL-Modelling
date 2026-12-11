@@ -1,0 +1,11 @@
+# `kedro run --pipeline model_comparison`: walk-forward accuracy of model
+# variants on every player with a fixture (~6 minutes per model). Differences
+# are paired by week against `baseline`.
+model_comparison:
+  seasons: ["2023-24", "2024-25", "2025-26", "2026-27"]
+  baseline: model_8
+  variants:
+    model_8: {model_num: 8}
+    # Model 8's predictions times FPL's chance of playing: the flag as a rule, not a feature
+    model_8_scaled: {model_num: 8, scale_by_availability: true}
+    model_9: {model_num: 9}

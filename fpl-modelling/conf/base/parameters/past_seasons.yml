@@ -1,0 +1,10 @@
+# Finished seasons loaded by `kedro run --pipeline load_past_seasons`, from the
+# archive at https://github.com/vaastav/Fantasy-Premier-League. Re-loading a
+# season replaces only its rows. Override with e.g.
+#   --params past_seasons=2025-26
+#   --params "past_seasons=2024-25 2025-26"
+past_seasons: ["2022-23", "2023-24", "2024-25", "2025-26"]
+
+# Folder or URL holding each season's CSVs, with {season} where the season
+# goes (e.g. /data/fpl/{season}); null means the GitHub archive.
+past_seasons_source: null

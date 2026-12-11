@@ -4,7 +4,9 @@ A plain ``pandas.SQLTableDataset`` with ``if_exists: replace`` wipes every
 previous season each time the tables are refreshed, and ``if_exists: append``
 duplicates rows on every re-run. This dataset upserts by season instead: on
 save it deletes only the rows for the season(s) present in the new data, then
-appends the new rows, all in a single transaction.
+appends the new rows, all in a single transaction. With ``key_cols`` (e.g.
+season and gameweek) it replaces finer slices: only the (season, gameweek)
+pairs present in the new data.
 """
 
 from __future__ import annotations
@@ -38,6 +40,7 @@ class SeasonSQLTableDataset(AbstractDataset[pd.DataFrame, pd.DataFrame]):
         table_name: str,
         credentials: dict[str, Any],
         season_col: str = "season",
+        key_cols: list[str] | None = None,
         load_args: dict[str, Any] | None = None,
         metadata: dict[str, Any] | None = None,
     ) -> None:
@@ -46,6 +49,9 @@ class SeasonSQLTableDataset(AbstractDataset[pd.DataFrame, pd.DataFrame]):
         self._table_name = table_name
         self._con = credentials["con"]
         self._season_col = season_col
+        self._key_cols = list(key_cols or [season_col])
+        if season_col not in self._key_cols:
+            raise DatasetError(f"key_cols must include the season column '{season_col}'.")
         self._load_args = load_args or {}
         self.metadata = metadata
         self._engine = None
@@ -60,6 +66,7 @@ class SeasonSQLTableDataset(AbstractDataset[pd.DataFrame, pd.DataFrame]):
         return {
             "table_name": self._table_name,
             "season_col": self._season_col,
+            "key_cols": self._key_cols,
             "load_args": self._load_args,
         }
 
@@ -67,16 +74,13 @@ class SeasonSQLTableDataset(AbstractDataset[pd.DataFrame, pd.DataFrame]):
         return pd.read_sql_table(self._table_name, self.engine, **self._load_args)
 
     def save(self, data: pd.DataFrame) -> None:
-        if self._season_col not in data.columns:
-            raise DatasetError(
-                f"Cannot save '{self._table_name}': data has no '{self._season_col}' column."
-            )
-        if data[self._season_col].isna().any():
-            raise DatasetError(
-                f"Cannot save '{self._table_name}': '{self._season_col}' has missing values."
-            )
+        for col in self._key_cols:
+            if col not in data.columns:
+                raise DatasetError(f"Cannot save '{self._table_name}': data has no '{col}' column.")
+            if data[col].isna().any():
+                raise DatasetError(f"Cannot save '{self._table_name}': '{col}' has missing values.")
 
-        seasons = sorted(data[self._season_col].unique().tolist())
+        keys = data[self._key_cols].drop_duplicates().sort_values(self._key_cols)
 
         with self.engine.begin() as conn:
             insp = inspect(conn)
@@ -102,20 +106,23 @@ class SeasonSQLTableDataset(AbstractDataset[pd.DataFrame, pd.DataFrame]):
                             conn.execute(
                                 text(f'ALTER TABLE "{self._table_name}" ADD COLUMN "{col}"')
                             )
-                    placeholders = ", ".join(f":s{i}" for i in range(len(seasons)))
-                    deleted = conn.execute(
-                        text(
-                            f'DELETE FROM "{self._table_name}" '
-                            f'WHERE "{self._season_col}" IN ({placeholders})'
-                        ),
-                        {f"s{i}": s for i, s in enumerate(seasons)},
-                    )
+                    where = " AND ".join(f'"{c}" = :k{i}' for i, c in enumerate(self._key_cols))
+                    statement = text(f'DELETE FROM "{self._table_name}" WHERE {where}')
+                    deleted = 0
+                    for values in keys.itertuples(index=False):
+                        params = {f"k{i}": _plain(v) for i, v in enumerate(values)}
+                        deleted += conn.execute(statement, params).rowcount
                     logger.info(
-                        "Replacing %d existing row(s) for season(s) %s in '%s'.",
-                        deleted.rowcount, seasons, self._table_name,
+                        "Replacing %d existing row(s) for %d %s slice(s) in '%s'.",
+                        deleted, len(keys), "/".join(self._key_cols), self._table_name,
                     )
 
             data.to_sql(self._table_name, conn, if_exists="append", index=False)
 
     def _exists(self) -> bool:
         return inspect(self.engine).has_table(self._table_name)
+
+
+def _plain(value):
+    """numpy scalars -> Python ones, which every DB driver accepts."""
+    return value.item() if hasattr(value, "item") else value

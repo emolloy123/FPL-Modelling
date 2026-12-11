@@ -1,0 +1,14 @@
+# `kedro run --pipeline strategy_comparison`: backtest transfer strategies side
+# by side under FPL's rules (no chips), all picking from the same weekly
+# predictions. Finished seasons are cached per model and strategy settings.
+strategy_comparison:
+  model_num: null          # null: the project's model_num
+  seasons: ["2022-23", "2023-24", "2024-25", "2025-26", "2026-27"]
+  baseline: one_week
+  block_weeks: 5           # block length for batch-means standard errors
+  cache_dir: data/08_reporting/strategy_comparison/history
+  strategies:
+    one_week: {}                          # transfers for this week's predicted points
+    plan_2: {horizon: 2, decay: 0.85}     # planned over this week and next
+    plan_3: {horizon: 3, decay: 0.85}
+    plan_4: {horizon: 4, decay: 0.85}

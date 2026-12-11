@@ -1,6 +1,6 @@
 import pandas as pd
 
-from fpl_modelling.app_data import score_pick
+from fpl_modelling.simulation import score_pick
 
 
 def squad(minutes=None, points=None):

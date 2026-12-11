@@ -76,3 +76,24 @@ def test_failed_save_leaves_existing_data(con, monkeypatch):
 
     # The delete was rolled back with the failed insert.
     assert len(ds.load()) == 3
+
+
+def test_key_cols_replace_only_matching_gameweeks(con):
+    ds = SeasonSQLTableDataset(table_name="availability", credentials={"con": con},
+                               key_cols=["season", "gameweek"])
+    rows = lambda season, gws, chance: pd.DataFrame(
+        {"season": season, "gameweek": list(gws), "player_id": 1, "chance": chance})
+    ds.save(rows("2025-26", range(1, 39), 100))
+    ds.save(rows("2026-27", range(1, 6), 100))
+    ds.save(rows("2026-27", [5, 6], 50))   # live refresh: GW5 again and the new GW6
+
+    df = ds.load().set_index(["season", "gameweek"])["chance"]
+    assert len(df) == 38 + 6
+    assert df.loc[("2026-27", 4)] == 100
+    assert df.loc[("2026-27", 5)] == 50 and df.loc[("2026-27", 6)] == 50
+    assert (df.loc["2025-26"] == 100).all()
+
+
+def test_key_cols_must_include_season(con):
+    with pytest.raises(DatasetError):
+        SeasonSQLTableDataset(table_name="t", credentials={"con": con}, key_cols=["gameweek"])

@@ -1,0 +1,23 @@
+# Theme for the Streamlit app (App/streamlit_app.py). Streamlit reads this from
+# the directory it's started in, so run the app from the repo root (the Docker
+# image copies it next to the app). Series colours are the validated reference
+# palette's categorical order; the app's own charts use slots 1-2.
+[theme]
+base = "light"
+primaryColor = "#257de0"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f6f7f9"
+textColor = "#191919"
+font = "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
+headingFont = "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
+headingFontWeights = 700
+baseRadius = "10px"
+borderColor = "#e6e8eb"
+showWidgetBorder = true
+chartCategoricalColors = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
+
+[theme.sidebar]
+backgroundColor = "#0b1626"
+secondaryBackgroundColor = "#12305a"
+textColor = "#e9eef5"
+borderColor = "#1f3b63"

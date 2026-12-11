@@ -1,0 +1,20 @@
+# Outputs of `kedro run --pipeline model_comparison`. The weekly metrics,
+# summary and MLflow run history go in the app's folder for its technical page.
+model_comparison_predictions:
+  type: pandas.ParquetDataset
+  filepath: data/08_reporting/model_comparison/predictions.parquet
+
+model_comparison_weekly:
+  type: pandas.ParquetDataset
+  filepath: data/08_reporting/app/technical/model_comparison_weekly.parquet
+
+model_comparison_summary:
+  type: pandas.CSVDataset
+  filepath: data/08_reporting/app/technical/model_comparison_summary.csv
+  save_args:
+    index: false
+    float_format: "%.4f"
+
+model_comparison_runs:
+  type: pandas.ParquetDataset
+  filepath: data/08_reporting/app/technical/mlflow_model_comparison_runs.parquet

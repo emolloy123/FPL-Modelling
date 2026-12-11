@@ -1,0 +1,57 @@
+# Files the Streamlit app (App/streamlit_app.py) reads, written by `kedro run --pipeline app_data`.
+
+app_next_pick:
+  type: pandas.ParquetDataset
+  filepath: data/08_reporting/app/next_pick.parquet
+  save_args:
+    index: false
+
+app_backtest_gameweeks:
+  type: pandas.ParquetDataset
+  filepath: data/08_reporting/app/backtest_gameweeks.parquet
+  save_args:
+    index: false
+
+app_backtest_picks:
+  type: pandas.ParquetDataset
+  filepath: data/08_reporting/app/backtest_picks.parquet
+  save_args:
+    index: false
+
+app_backtest_players:
+  type: pandas.ParquetDataset
+  filepath: data/08_reporting/app/backtest_players.parquet
+  save_args:
+    index: false
+
+app_meta:
+  type: json.JSONDataset
+  filepath: data/08_reporting/app/meta.json
+  save_args:
+    indent: 2
+
+# Where each strategy's season total would rank among all FPL managers.
+app_season_ranks:
+  type: pandas.ParquetDataset
+  filepath: data/08_reporting/app/season_ranks.parquet
+  save_args:
+    index: false
+
+# Sampled managers' points and overall ranks, from `kedro run --pipeline manager_ranks`.
+manager_rank_samples:
+  type: pandas.ParquetDataset
+  filepath: data/01_raw/manager_rank_samples.parquet
+  save_args:
+    index: false
+
+# Season points -> share of managers finishing above, per season, for plotting.
+app_rank_curves:
+  type: pandas.ParquetDataset
+  filepath: data/08_reporting/app/rank_curves.parquet
+  save_args:
+    index: false
+
+# MLflow run history of app builds (experiment "backtests"), for the technical page.
+app_backtest_runs:
+  type: pandas.ParquetDataset
+  filepath: data/08_reporting/app/technical/mlflow_backtest_runs.parquet

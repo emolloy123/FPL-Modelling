@@ -30,6 +30,7 @@ RUN poetry install --no-root --without dev
 # ---- Copy the rest of the code ----
 COPY ../fpl-modelling ./
 COPY ../App/streamlit_app.py /app/
+COPY ../.streamlit /app/.streamlit
 
 # ---- Expose Streamlit port ----
 EXPOSE 8501

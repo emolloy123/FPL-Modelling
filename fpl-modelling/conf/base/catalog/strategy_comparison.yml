@@ -1,0 +1,15 @@
+# Outputs of `kedro run --pipeline strategy_comparison`, in the app's folder for its technical page.
+strategy_comparison_gameweeks:
+  type: pandas.ParquetDataset
+  filepath: data/08_reporting/app/technical/strategy_comparison_gameweeks.parquet
+
+strategy_comparison_summary:
+  type: pandas.CSVDataset
+  filepath: data/08_reporting/app/technical/strategy_comparison_summary.csv
+  save_args:
+    index: false
+    float_format: "%.3f"
+
+strategy_comparison_runs:
+  type: pandas.ParquetDataset
+  filepath: data/08_reporting/app/technical/mlflow_strategy_comparison_runs.parquet

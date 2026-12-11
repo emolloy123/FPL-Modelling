@@ -1,0 +1,16 @@
+# `kedro run --pipeline manager_ranks`: sample managers' public histories to map
+# season points to overall rank (one request per manager).
+manager_ranks:
+  sample_size: 600
+  seed: 0
+  delay_seconds: 0.2
+
+# Registered managers at the end of each season, for turning a rank into a
+# percentile. From the FPL API's bootstrap-static `total_players`, via the same
+# Wayback Machine snapshots as average_points.yml. The current season's count
+# comes from the live API.
+season_total_players:
+  "2022-23": 11447257
+  "2023-24": 10905021
+  "2024-25": 11501826
+  "2025-26": 13107732

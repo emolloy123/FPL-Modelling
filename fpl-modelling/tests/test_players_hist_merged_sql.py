@@ -33,6 +33,8 @@ XG = {  # (season, fixture, player) -> xG
     ("2024-25", 1, 7): 0.9, ("2024-25", 2, 7): 2.1,
 }
 POINTS = {("2024-25", 1, 7): 6, ("2024-25", 2, 7): 12}
+# 2025-26 flags as shown before each gameweek's deadline: (gameweek, player) -> (status, chance)
+AVAILABILITY = {(2, 11): ("d", 75), (3, 11): ("i", 0), (3, 12): ("a", 100)}
 
 
 def build_db():
@@ -61,6 +63,8 @@ def build_db():
     pd.DataFrame([dict(season=s, team_id=t, team_name=n) for s in ("2024-25", "2025-26")
                   for t, n in {1: "Ars", 2: "Bur", 3: "Che"}.items()]).to_sql("teams", con, index=False)
     pd.DataFrame([dict(position_id=4, position_name="Forward", singular_name_short="FWD")]).to_sql("positions", con, index=False)
+    pd.DataFrame([dict(season="2025-26", gameweek=gw, player_id=pid, status=status, chance_of_playing=chance)
+                  for (gw, pid), (status, chance) in AVAILABILITY.items()]).to_sql("player_availability", con, index=False)
     return con
 
 
@@ -109,3 +113,12 @@ def test_previous_season_matched_by_code_not_id(table):
 def test_ownership_shares_sum_to_squad_size(table):
     shares = table["selected_share"].groupby(level=["season", "round"]).sum()
     assert shares.to_numpy() == pytest.approx(15.0)
+
+
+def test_availability_is_next_weeks_flag(table):
+    # The GW2 row predicts GW3, so it gets the flag shown before GW3's deadline.
+    assert table.loc[("2025-26", 11, 2)].next_week_chance_of_playing == 0
+    assert table.loc[("2025-26", 11, 1)].next_week_chance_of_playing == 75
+    assert table.loc[("2025-26", 12, 2)].next_week_chance_of_playing == 100
+    assert pd.isna(table.loc[("2025-26", 10, 1)].next_week_chance_of_playing)   # no snapshot
+    assert pd.isna(table.loc[("2024-25", 7, 1)].next_week_chance_of_playing)

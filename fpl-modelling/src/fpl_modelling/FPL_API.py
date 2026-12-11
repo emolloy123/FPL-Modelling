@@ -94,6 +94,10 @@ class FPLClient:
             "gameweek_summary": gameweek_summary
         }
 
+    def get_entry_history(self, team_id: int) -> dict:
+        """A manager's season so far (``current``, per gameweek) and past seasons (``past``)."""
+        return self._get(f"{self.base_url}entry/{team_id}/history/")
+
     def get_team_transfers(self, team_id: int):
 
         endpoint = f"{self.base_url}entry/{team_id}/transfers/"

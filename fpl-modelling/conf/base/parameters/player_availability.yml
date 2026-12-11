@@ -1,0 +1,8 @@
+# `kedro run --pipeline player_availability`: each past gameweek's injury and
+# suspension flags, from Wayback Machine snapshots of the FPL API (~10 s per
+# gameweek, cached per gameweek, so re-runs only fetch new ones).
+# `update_tables` adds the upcoming gameweek's flags from the live API.
+player_availability:
+  seasons: ["2022-23", "2023-24", "2024-25", "2025-26", "2026-27"]
+  cache_dir: data/01_raw/player_availability
+  delay_seconds: 1.0

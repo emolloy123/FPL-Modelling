@@ -1,7 +1,7 @@
 import pandas as pd
 import pytest
 
-from fpl_modelling.app_data import TransferRules, make_transfers
+from fpl_modelling.simulation import TransferRules, make_transfers
 from fpl_modelling.pipelines.optimisation.TransferOptimizer import TransferOptimizer
 
 POSITIONS = ["Goalkeeper"] * 4 + ["Defender"] * 10 + ["Midfielder"] * 10 + ["Forward"] * 6
@@ -105,7 +105,7 @@ def test_owned_player_missing_from_predictions_can_be_kept_or_sold():
 
 
 def test_backtest_skips_a_gameweek_with_no_matches(monkeypatch):
-    import fpl_modelling.app_data as app_data
+    import fpl_modelling.simulation as simulation
 
     phm = pd.DataFrame({  # GW2 had no matches: round 1 rows have no next-week fixture, round 2 has no rows
         "season": "2022-23", "round": [1, 1, 3, 3], "player_id": [1, 2, 1, 2],
@@ -117,7 +117,7 @@ def test_backtest_skips_a_gameweek_with_no_matches(monkeypatch):
         seen.append(feature_gw)
         raise StopIteration  # only checking which weeks get predicted
 
-    monkeypatch.setattr(app_data, "predict_week", fake_predict_week)
+    monkeypatch.setattr(simulation, "predict_week", fake_predict_week)
     with pytest.raises(StopIteration):
-        app_data.backtest(phm, {}, 8, "2022-23", range(2, 5), {})
+        simulation.backtest(phm, {}, 8, "2022-23", range(2, 5), {})
     assert seen == [3]  # GW2 (no matches) and GW3 (no GW2 data) skipped; GW4 predicted from GW3

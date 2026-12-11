@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 
-from fpl_modelling.load_past_season import blank_unrecorded_stats
+from fpl_modelling.pipelines.data_engineering.load_past_seasons_nodes import blank_unrecorded_stats
 
 
 def test_stats_not_recorded_in_a_gameweek_become_missing():

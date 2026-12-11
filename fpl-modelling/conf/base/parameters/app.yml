@@ -1,0 +1,11 @@
+# Settings for `kedro run --pipeline app_data`.
+app:
+  # Past-season backtests are cached here per season and model. Set to true
+  # (`--params app.rebuild_history=true`) after changing features, the model's
+  # settings or the chip logic.
+  rebuild_history: false
+  history_dir: data/08_reporting/app/history
+  # Weeks the backtest plans transfers over (1: this week only), and the weight
+  # of each later week relative to the one before. See `strategy_comparison`.
+  transfer_horizon: 3   # best in strategy_comparison: +1.8 ± 1.0 pts a week over planning one week
+  transfer_decay: 0.85

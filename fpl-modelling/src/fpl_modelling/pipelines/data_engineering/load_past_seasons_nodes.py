@@ -1,33 +1,30 @@
-"""Load a finished FPL season into the database, for training on past seasons.
+"""Nodes for the ``load_past_seasons`` pipeline: finished FPL seasons, for training on past seasons.
 
 The FPL API only serves gameweek history for the current season, so past
 seasons come from the public archive at
 https://github.com/vaastav/Fantasy-Premier-League, which snapshots the same API.
 Rows are written with the season-aware datasets, so they sit alongside the
-current season and re-running a load replaces only that season.
+current season and re-running a load replaces only the seasons loaded.
 
 Run from the ``fpl-modelling`` directory::
 
-    python -m fpl_modelling.load_past_season 2025-26
-    python -m fpl_modelling.load_past_season 2025-26 --source /path/to/csv/folder
+    kedro run --pipeline load_past_seasons                            # seasons in parameters/past_seasons.yml
+    kedro run --pipeline load_past_seasons --params past_seasons=2025-26
+    kedro run --pipeline load_past_seasons --params "past_seasons=2024-25 2025-26"
 """
 
 from __future__ import annotations
 
-import argparse
 import logging
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from kedro.framework.session import KedroSession
-from kedro.framework.startup import bootstrap_project
 
 from fpl_modelling.FPL_API import FPLClient
 
 logger = logging.getLogger(__name__)
 
-PROJECT_PATH = Path(__file__).resolve().parents[2]
 ARCHIVE_URL = "https://raw.githubusercontent.com/vaastav/Fantasy-Premier-League/master/data/{season}"
 POSITION_IDS = {"GK": 1, "GKP": 1, "DEF": 2, "MID": 3, "FWD": 4}
 
@@ -109,38 +106,42 @@ def to_tables(raw: dict[str, pd.DataFrame], season: str) -> dict[str, pd.DataFra
     return tables
 
 
-def load(season: str, source: str | None = None) -> None:
+def _season_list(seasons) -> list[str]:
+    """Seasons from the parameter: a list, or one string with seasons separated by spaces."""
+    seasons = seasons.split() if isinstance(seasons, str) else list(seasons)
+    if not seasons:
+        raise ValueError("No seasons given: set past_seasons in parameters/past_seasons.yml or with --params")
+    return sorted(set(seasons))
+
+
+def load_past_seasons(seasons, source: str | None = None):
+    """Read finished seasons from the archive and map them onto the project's tables.
+
+    ``seasons`` is a list (or a space-separated string) like "2025-26".
+    ``source`` is a folder or URL holding each season's CSVs, with
+    ``{season}`` where the season goes; by default the GitHub archive.
+    Returns ``players_hist``, ``players``, ``teams`` and ``fixtures`` for all of
+    them; saving replaces just those seasons' rows.
+    """
+    seasons = _season_list(seasons)
     current = FPLClient().get_season()
-    if season >= current:
+    unfinished = [s for s in seasons if s >= current]
+    if unfinished:
         raise ValueError(
-            f"{season} isn't a finished season (current is {current}); "
-            "the current season comes from the API via `update_tables`."
+            f"{', '.join(unfinished)} isn't a finished season (current is {current}); "
+            "the current season comes from the API via `kedro run --pipeline update_tables`."
         )
 
-    tables = to_tables(read_season(season, source), season)
-    rounds = tables["players_hist"]["round"]
-    logger.info(
-        "%s: %d gameweek rows (GW%d-%d), %d players, %d fixtures",
-        season, len(rounds), rounds.min(), rounds.max(),
-        len(tables["players"]), len(tables["fixtures"]),
-    )
+    loaded = []
+    for season in seasons:
+        tables = to_tables(read_season(season, source.format(season=season) if source else None), season)
+        rounds = tables["players_hist"]["round"]
+        logger.info(
+            "%s: %d gameweek rows (GW%d-%d), %d players, %d fixtures",
+            season, len(rounds), rounds.min(), rounds.max(),
+            len(tables["players"]), len(tables["fixtures"]),
+        )
+        loaded.append(tables)
 
-    bootstrap_project(PROJECT_PATH)
-    with KedroSession.create(project_path=PROJECT_PATH) as session:
-        catalog = session.load_context().catalog
-        for name, df in tables.items():
-            catalog.save(name, df)
-    logger.info("Saved %s to the database", season)
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("season", help='finished season to load, e.g. "2025-26"')
-    parser.add_argument("--source", help="folder or URL with the CSVs (default: the GitHub archive)")
-    args = parser.parse_args()
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
-    load(args.season, args.source)
-
-
-if __name__ == "__main__":
-    main()
+    names = ("players_hist", "players", "teams", "fixtures")
+    return tuple(pd.concat([t[name] for t in loaded], ignore_index=True) for name in names)
